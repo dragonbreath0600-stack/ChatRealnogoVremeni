@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketState
 
 app = FastAPI()
 
@@ -23,10 +24,18 @@ class ConnectionManager:
         self.connections.pop(username, None)
 
     async def broadcast(self, message: dict, exclude: str | None = None):
-        """Рассылает сообщение всем активным клиентам (кроме exclude)."""
+        """Рассылает сообщение всем активным клиентам (кроме exclude).
+        Закрытые соединения убираются из словаря и не ломают рассылку."""
+        closed = []
         for name, ws in list(self.connections.items()):
-            if name != exclude:
+            if name == exclude or ws.application_state == WebSocketState.CONNECTING:
+                continue
+            try:
                 await ws.send_json(message)
+            except Exception:
+                closed.append(name)
+        for name in closed:
+            self.disconnect(name)
 
 
 manager = ConnectionManager()
